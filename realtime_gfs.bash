@@ -68,7 +68,13 @@ fi
 # Includes base_tag so parallel calls for different bases don't collide.
 ###############################################################################
 mkdir -p "$currentDir/logs"
-base_tag=$(basename "$obsforgeDir")
+
+if [[ "$obsforgeDir" == *"/emc.da/"* ]]; then
+    base_tag="emcda"
+else
+    base_tag="backup"
+fi
+
 if [[ -n "$filter_component" ]]; then
     log_file="$currentDir/logs/gfs_${today}_${hour}_${filter_component}_${base_tag}.log"
 else
