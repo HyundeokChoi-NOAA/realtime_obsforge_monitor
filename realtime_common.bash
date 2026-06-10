@@ -108,7 +108,7 @@ print_table() {
             printf "%-50s | %-10s | %d\n" "$f" "OK" "$n_obs" >> "$log_file"
         else
             (( _total_missing++ )) || true
-            printf "%-50s | %-10s | %s\n" "$f" "NOT FOUND" "N/A" >> "$log_file"
+            printf "%-50s | %-10s | %s\n" "$f" "  " "  " >> "$log_file"
         fi
     done
 

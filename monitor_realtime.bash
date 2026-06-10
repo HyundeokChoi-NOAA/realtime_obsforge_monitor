@@ -265,13 +265,12 @@ get_prev_comp_state() {
                     [[ "${line#PROD=}" == "$target_prod" ]] && prod_ok=1 || prod_ok=0
                 fi
                 ;;
-            *"CYCLE=${target_cycle} "*)
-                if [[ "$base_ok" -eq 1 && "$prod_ok" -eq 1 ]]; then
-                    # Extract componentX=YES|NO from the line
-                    if [[ "$line" =~ ${target_comp}=(YES|NO) ]]; then
-                        echo "${BASH_REMATCH[1]}"
-                        return
-                    fi
+	    *)
+                if [[ "$base_ok" -eq 1 && "$prod_ok" -eq 1 && \
+                      "$line" =~ CYCLE=${target_cycle}[[:space:]] && \
+                      "$line" =~ ${target_comp}=(YES|NO) ]]; then
+                    echo "${BASH_REMATCH[1]}"
+                    return
                 fi
                 ;;
         esac
@@ -329,7 +328,12 @@ email_header() {
 for key in "${!changed_components[@]}"; do
     IFS='|' read -r prod base cycle comp <<< "$key"
 
-    base_tag=$(basename "$base")
+    if [[ "$base" == *"/emc.da/"* ]]; then
+        base_tag="emcda"
+    else
+        base_tag="backup"
+    fi
+
     run_date=$(resolve_date "$prod" "$cycle")
 
     echo "$TIMESTAMP Detected ${prod} ${cycle}z ${comp} appeared at: $base"
