@@ -1,0 +1,8 @@
+SHELL=/bin/bash -l
+MAILTO=hyundeok.choi@noaa.gov
+
+## real-time monitoring
+*/5 * * * * /lfs/h2/emc/da/noscrub/Hyundeok.Choi/realtime_obsforge_monitor/monitor_realtime.bash >> /lfs/h2/emc/da/noscrub/Hyundeok.Choi/realtime_obsforge_monitor/logs/cron_monitor.log 2>&1
+
+## real-time ftp
+*/5 * * * * /lfs/h2/emc/da/noscrub/Hyundeok.Choi/realtime_obsforge_monitor/sync_logs_to_rzdm.sh >> /lfs/h2/emc/da/noscrub/Hyundeok.Choi/realtime_obsforge_monitor/logs/cron_sync.log 2>&1

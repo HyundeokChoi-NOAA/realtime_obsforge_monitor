@@ -35,9 +35,14 @@ check_ncdump
 hour="${1:-00}"
 obsforgeDir="${2:-/lfs/h2/emc/da/noscrub/emc.da/obsForge_realtime/COMROOT/realtime}"
 filter_component="${3:-}"   # empty = run all components
+date_arg="${4:-}"
 
-# 18Z cycle output lands under yesterday's date
-if [[ "$hour" == "18" ]]; then
+# Prefer the date passed in from monitor_realtime.bash (UTC-based and
+# already verified to contain the directory). Fall back to local
+# computation only for standalone/manual runs.
+if [[ -n "$date_arg" ]]; then
+    today="$date_arg"
+elif [[ "$hour" == "18" ]]; then
     today=$(date -d "yesterday" +%Y%m%d)
 else
     today=$(date +%Y%m%d)

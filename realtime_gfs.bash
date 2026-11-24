@@ -32,8 +32,10 @@ check_ncdump
 hour="${1:-00}"
 obsforgeDir="${2:-/lfs/h2/emc/da/noscrub/emc.da/obsForge_realtime/COMROOT/realtime}"
 filter_component="${3:-}"   # empty = run all components
+date_arg="${4:-}"
 
-today=$(date +%Y%m%d)
+#today=$(date +%Y%m%d)
+today="${date_arg:-$(date +%Y%m%d)}"
 cycle="t${hour}z"
 
 ###############################################################################

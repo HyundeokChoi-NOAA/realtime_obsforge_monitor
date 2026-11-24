@@ -35,6 +35,9 @@ load_modules() {
     source "$lmod_init"
     module use /apps/prod/hpc-stack/modulefiles/stack
     module load hpc/1.2.0
+    
+    module load intel/19.1.3.304
+    module load netcdf/4.7.4
 }
 
 ###############################################################################
@@ -108,7 +111,7 @@ print_table() {
             printf "%-50s | %-10s | %d\n" "$f" "OK" "$n_obs" >> "$log_file"
         else
             (( _total_missing++ )) || true
-            printf "%-50s | %-10s | %s\n" "$f" "  " "  " >> "$log_file"
+            printf "%-50s | %-10s | %s\n" "$f" "-" "-" >> "$log_file"
         fi
     done
 

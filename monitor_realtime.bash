@@ -39,7 +39,7 @@ export PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
 
 bases=(
     "/lfs/h2/emc/da/noscrub/emc.da/obsForge_realtime/COMROOT/realtime"
-    "/lfs/h2/emc/da/noscrub/Hyundeok.Choi/obsForge_realtime/COMROOT/realtime"
+#    "/lfs/h2/emc/da/noscrub/Hyundeok.Choi/obsForge_realtime/COMROOT/realtime"
 )
 
 products=("gfs" "gdas" "gcdas")
@@ -68,7 +68,10 @@ declare -A component_product_tree=(
     ["gcdas:chem"]="gcdas"
 )
 
-TODAY=$(date +%Y%m%d)
+TODAY=$(date -u +%Y%m%d)
+YESTERDAY=$(date -u -d "yesterday" +%Y%m%d)
+check_dates=("$YESTERDAY" "$TODAY")
+
 TIME=$(date +%H%M)
 TIMESTAMP=$(date "+%Y-%m-%d %H:%M:%S %Z")
 
@@ -105,31 +108,20 @@ declare -A comp_state_map       # "$prod|$base|$c|$comp" → YES|NO
 populate_comp_state_map() {
     for base in "${bases[@]}"; do
         for prod in "${products[@]}"; do
-            local prod_dir="${base}/${prod}.${TODAY}"
-            local present=()
-            local missing=()
-
             read -ra comps <<< "${product_components[$prod]}"
-
-            for c in "${cycles[@]}"; do
-                if [[ -d "${prod_dir}/${c}" ]]; then
-                    present+=("$c")
-                else
-                    missing+=("$c")
-                fi
-
-                for comp in "${comps[@]}"; do
-                    local tree="${component_product_tree["${prod}:${comp}"]}"
-                    local check_path="${base}/${tree}.${TODAY}/${c}/${component_checkdir[$comp]}"
-                    if [[ -d "$check_path" ]]; then
-                        comp_state_map["$prod|$base|$c|$comp"]="YES"
-                    else
-                        comp_state_map["$prod|$base|$c|$comp"]="NO"
-                    fi
+            for d in "${check_dates[@]}"; do
+                for c in "${cycles[@]}"; do
+                    for comp in "${comps[@]}"; do
+                        local tree="${component_product_tree["${prod}:${comp}"]}"
+                        local check_path="${base}/${tree}.${d}/${c}/${component_checkdir[$comp]}"
+                        if [[ -d "$check_path" ]]; then
+                            comp_state_map["$prod|$base|$d|$c|$comp"]="YES"
+                        else
+                            comp_state_map["$prod|$base|$d|$c|$comp"]="NO"
+                        fi
+                    done
                 done
             done
-
-            present_map["$prod|$base"]="${present[*]:-}"
         done
     done
 }
@@ -138,41 +130,29 @@ populate_comp_state_map() {
 # (safe to run in a subshell since it only reads, never writes, the maps)
 build_state() {
     local out=""
-
     for base in "${bases[@]}"; do
+        out+="BASE=${base}"$'\n'
+        out+=$'\n'
         for prod in "${products[@]}"; do
-            local prod_dir="${base}/${prod}.${TODAY}"
-            local present=()
-            local missing=()
-            local cycle_detail=""
-
             read -ra comps <<< "${product_components[$prod]}"
-
-            for c in "${cycles[@]}"; do
-                if [[ -d "${prod_dir}/${c}" ]]; then
-                    present+=("$c")
-                else
-                    missing+=("$c")
-                fi
-
-                local comp_line="  CYCLE=${c}"
-                for comp in "${comps[@]}"; do
-                    local val="${comp_state_map["$prod|$base|$c|$comp"]:-NO}"
-                    comp_line+="  ${comp}=${val}"
+            for d in "${check_dates[@]}"; do
+                local cycle_detail=""
+                for c in "${cycles[@]}"; do
+                    local comp_line="  CYCLE=${c}"
+                    for comp in "${comps[@]}"; do
+                        local val="${comp_state_map["$prod|$base|$d|$c|$comp"]:-NO}"
+                        comp_line+="  ${comp}=${val}"
+                    done
+                    cycle_detail+="${comp_line}"$'\n'
                 done
-                cycle_detail+="${comp_line}"$'\n'
-            done
 
-            out+="BASE=${base}"$'\n'
-            out+="PROD=${prod}"$'\n'
-            out+="DATE=${TODAY}"$'\n'
-            out+="PRESENT=${present[*]:-none}"$'\n'
-            out+="MISSING=${missing[*]:-none}"$'\n'
-            out+="${cycle_detail}"
-            out+="---"$'\n'
+                out+="PROD=${prod}"$'\n'
+                out+="DATE=${d}"$'\n'
+                out+="${cycle_detail}"
+                out+="---"$'\n'
+            done
         done
     done
-
     printf "%s" "$out"
 }
 
@@ -226,6 +206,9 @@ if [[ "$state" != "$previous" ]]; then
     mv -f "$SNAPSHOT_TMP" "$SNAPSHOT"
 fi
 
+########### Add 2-minute delay to give enough time to write ###################
+sleep 120
+
 ###############################################################################
 # PART 5 — DETECT COMPONENT-LEVEL NO → YES TRANSITIONS
 #
@@ -244,29 +227,38 @@ get_prev_comp_state() {
     local state_str="$1"
     local target_base="$2"
     local target_prod="$3"
-    local target_cycle="$4"
-    local target_comp="$5"
+    local target_date="$4"
+    local target_cycle="$5"
+    local target_comp="$6"
 
-    local in_block=0
     local base_ok=0
     local prod_ok=0
+    local date_ok=0
 
     while IFS= read -r line; do
         case "$line" in
-            "---")
-                in_block=0; base_ok=0; prod_ok=0
-                ;;
             BASE=*)
                 [[ "${line#BASE=}" == "$target_base" ]] && base_ok=1 || base_ok=0
-                in_block=1
+                prod_ok=0
+                date_ok=0
                 ;;
             PROD=*)
-                if [[ "$in_block" -eq 1 ]]; then
+                if [[ "$base_ok" -eq 1 ]]; then
                     [[ "${line#PROD=}" == "$target_prod" ]] && prod_ok=1 || prod_ok=0
                 fi
+                date_ok=0
+                ;;
+            DATE=*)
+                if [[ "$base_ok" -eq 1 && "$prod_ok" -eq 1 ]]; then
+                    [[ "${line#DATE=}" == "$target_date" ]] && date_ok=1 || date_ok=0
+                fi
+                ;;
+            "---")
+                prod_ok=0
+                date_ok=0
                 ;;
 	    *)
-                if [[ "$base_ok" -eq 1 && "$prod_ok" -eq 1 && \
+                if [[ "$base_ok" -eq 1 && "$prod_ok" -eq 1 && "$date_ok" -eq 1 && \
                       "$line" =~ CYCLE=${target_cycle}[[:space:]] && \
                       "$line" =~ ${target_comp}=(YES|NO) ]]; then
                     echo "${BASH_REMATCH[1]}"
@@ -275,21 +267,21 @@ get_prev_comp_state() {
                 ;;
         esac
     done <<< "$state_str"
-
     echo "NO"   # default: treat unknown as NO
 }
 
 for prod in "${products[@]}"; do
     read -ra comps <<< "${product_components[$prod]}"
     for base in "${bases[@]}"; do
-        for c in "${cycles[@]}"; do
-            for comp in "${comps[@]}"; do
-                curr="${comp_state_map["$prod|$base|$c|$comp"]:-NO}"
-                prev=$(get_prev_comp_state "$previous" "$base" "$prod" "$c" "$comp")
-
-                if [[ "$prev" == "NO" && "$curr" == "YES" ]]; then
-                    changed_components["$prod|$base|$c|$comp"]=1
-                fi
+        for d in "${check_dates[@]}"; do
+            for c in "${cycles[@]}"; do
+                for comp in "${comps[@]}"; do
+                    curr="${comp_state_map["$prod|$base|$d|$c|$comp"]:-NO}"
+                    prev=$(get_prev_comp_state "$previous" "$base" "$prod" "$d" "$c" "$comp")
+                    if [[ "$prev" == "NO" && "$curr" == "YES" ]]; then
+                        changed_components["$prod|$base|$d|$c|$comp"]=1
+                    fi
+                done
             done
         done
     done
@@ -303,17 +295,6 @@ done
 #   - Send one email with the header info + file-level diagnostics table
 ###############################################################################
 
-# Helper: resolve the correct date for a product/cycle combo
-resolve_date() {
-    local prod="$1"
-    local cycle="$2"
-    if [[ ( "$prod" == "gdas" || "$prod" == "gcdas" ) && "$cycle" == "18" ]]; then
-        date -d "yesterday" +%Y%m%d
-    else
-        echo "$TODAY"
-    fi
-}
-
 # Helper: build the email header block
 email_header() {
     local base="$1" prod="$2" date="$3" cycle="$4" comp="$5"
@@ -326,7 +307,7 @@ email_header() {
 }
 
 for key in "${!changed_components[@]}"; do
-    IFS='|' read -r prod base cycle comp <<< "$key"
+    IFS='|' read -r prod base run_date cycle comp <<< "$key"
 
     if [[ "$base" == *"/emc.da/"* ]]; then
         base_tag="emcda"
@@ -334,17 +315,15 @@ for key in "${!changed_components[@]}"; do
         base_tag="backup"
     fi
 
-    run_date=$(resolve_date "$prod" "$cycle")
-
-    echo "$TIMESTAMP Detected ${prod} ${cycle}z ${comp} appeared at: $base"
+    echo "$TIMESTAMP Detected ${prod} ${run_date} ${cycle}z ${comp} appeared at: $base"
 
     case "$prod" in
         gfs)
-            "$currentDir/realtime_gfs.bash" "$cycle" "$base" "$comp"
+            "$currentDir/realtime_gfs.bash" "$cycle" "$base" "$comp" "$run_date"
             log_file="${LOGDIR_RUN}/gfs_${run_date}_${cycle}_${comp}_${base_tag}.log"
             ;;
         gdas|gcdas)
-            "$currentDir/realtime_gdas.bash" "$cycle" "$base" "$comp"
+            "$currentDir/realtime_gdas.bash" "$cycle" "$base" "$comp" "$run_date"
             log_file="${LOGDIR_RUN}/gdas_${run_date}_${cycle}_${comp}_${base_tag}.log"
             ;;
         *)
@@ -354,10 +333,8 @@ for key in "${!changed_components[@]}"; do
     esac
 
     if [[ -f "$log_file" ]]; then
-        {
-            email_header "$base" "$prod" "$run_date" "$cycle" "$comp"
-            cat "$log_file"
-        } | mailx -s "ObsForge ${prod^^} ${run_date} t${cycle}z ${comp} (${base_tag})" \
+        cat "$log_file" \
+            | mailx -s "[${base_tag}] ${prod^^} ${run_date} t${cycle}z ${comp}" \
                   "$NOTIFY_EMAIL"
     else
         echo "WARNING: expected log not found: $log_file" >&2
